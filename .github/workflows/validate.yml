@@ -1,0 +1,75 @@
+name: validate
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+# Read-only GITHUB_TOKEN: nothing here writes to the repo.
+permissions:
+  contents: read
+
+jobs:
+  clear-voice:
+    runs-on: ubuntu-latest
+    steps:
+      # Actions are pinned to commit SHAs so an upstream retag cannot change
+      # what runs here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Run tests
+        run: python3 -m unittest discover -s skills/clear-voice/tests -v
+
+      - name: Validate skill and package
+        run: python3 skills/clear-voice/tests/validate_repo.py
+
+  claude-delegate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: skills/claude-delegate
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Validate skill and eval suite
+        run: python3 scripts/validate_skill.py
+
+      - name: Validate against upload rules
+        run: python3 scripts/validate_skill.py --for-upload
+
+      - name: Run tests
+        run: python3 -m unittest discover -s tests -v
+
+      # Runtime behavior is covered by TestInstaller in the suite above; these
+      # catch syntax and quoting problems on paths the tests do not reach.
+      - name: Lint installer
+        run: |
+          test -x install.sh || { echo "install.sh is not executable"; exit 1; }
+          bash -n install.sh
+          if command -v shellcheck >/dev/null 2>&1; then
+            shellcheck install.sh
+          else
+            echo "shellcheck unavailable on this runner, skipped"
+          fi
+
+      # The archive is byte-reproducible, so rebuilding must be a no-op.
+      - name: Check committed .skill artifact is up to date
+        run: |
+          python3 scripts/package_skill.py --quiet
+          if ! git diff --exit-code -- dist/; then
+            echo "::error::dist/delegate.skill is stale — run 'python3 scripts/package_skill.py' and commit the result"
+            exit 1
+          fi
