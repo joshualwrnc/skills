@@ -34,6 +34,30 @@ WORD = re.compile(r"\b[\w]+(?:['’][\w]+)*\b", re.UNICODE)
 # Oxford-comma lists with short elements. Context filters reduce partial matches.
 TRIAD = re.compile(r"\b(?:[\w'-]+(?:[ \t]+[\w'-]+){0,2},[ \t]+[\w'-]+(?:[ \t]+[\w'-]+){0,2},[ \t]+(?:and|or)[ \t]+[\w'-]+(?:[ \t]+[\w'-]+){0,2}|[\w'-]+,[ \t]+[\w'-]+[ \t]+(?:and|or)[ \t]+[\w'-]+)\b", re.I)
 
+# A lone greeting line does not use up the opening paragraph.
+TITLE = r"(?:dr|mr|mrs|ms|mx|prof)\."
+GREETING = re.compile(
+    rf"(?:(?:hi|hello|hey|dear|good[ \t]+(?:morning|afternoon|evening))"
+    rf"(?:[ \t]+(?:{TITLE}|(?-i:[A-Z])\.|[\w'&-]+)){{0,4}}[ \t]*[,!:]?"
+    rf"|(?:{TITLE}[ \t]+)?[\w'&-]+(?:[ \t]+[\w'&-]+){{0,2}},)",
+    re.I,
+)
+
+
+def opening_end(text):
+    """End offset of the first body paragraph, after any subject and greeting lines."""
+    end, in_body = 0, False
+    for line in re.finditer(r"(?m)^.*$", text):
+        content = line.group().strip()
+        if not content:
+            if in_body:
+                break
+            continue
+        end = line.end()
+        if not (content.lower().startswith("subject:") or GREETING.fullmatch(content)):
+            in_body = True
+    return end
+
 
 def triad_candidates(text):
     for m in TRIAD.finditer(text):
@@ -63,8 +87,12 @@ def analyze(text):
             hit['reason'] = reason
         matches.append(hit)
 
+    opening = opening_end(text)
     for name, pattern in COMPILED.items():
         for m in pattern.finditer(text):
+            # Later in a message, a well-wish can be a genuine reconnect line.
+            if name == "Stock well-wish" and m.start() >= opening:
+                continue
             add(name, m.start(), m.group())
 
     # A subject line is not body punctuation. Treat each paired dash as one use.

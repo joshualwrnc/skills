@@ -124,6 +124,36 @@ class CheckerTests(unittest.TestCase):
         self.assertFalse(has('Em dash overuse', '\ufeffSubject: One — two — three — four\nA — note.\nB — note.'))
         self.assertTrue(has('Em dash overuse', 'A — note.\nB — note.\nC — note.'))
 
+    def test_well_wish_opening_only(self):
+        def has(text):
+            return any(h['pattern'] == 'Stock well-wish' for h in sc.analyze(text)['matches'])
+        wish = "I hope you're doing well."
+        opening = [
+            wish,
+            'Hi Mia, hope you are doing well',
+            'Hi Mia,\n\n' + wish,
+            'Hi Mia,\n' + wish,
+            'Mia,\n\n' + wish,
+            'Subject: Lunch\n\nHi Mia,\n\n' + wish,
+            'Subject: Lunch\n' + wish,
+            '\n\nGood morning Mia!\n \n' + wish,
+            'Dear Dr. Lee,\n\n' + wish,
+            'Hi Mia, ' + wish,
+            'Hi Mia,\r\n\r\nIt has been a while.\r\n' + wish,
+        ]
+        later = [
+            'The draft is attached.\n\n' + wish,
+            'Hi Mia, the file is attached.\n\n' + wish,
+            'Hi Mia,\n\nThe draft is attached.\n\n' + wish,
+            'Subject: Draft\n\nHi Mia,\n\nThe draft is attached.\n \nAlso, hope all is well.',
+        ]
+        for text in opening:
+            with self.subTest(text=text):
+                self.assertTrue(has(text))
+        for text in later:
+            with self.subTest(text=text):
+                self.assertFalse(has(text))
+
     def test_reporting_and_empty(self):
         result = sc.analyze('Hello.\nJust checking in.\nSee you soon.')
         self.assertEqual(result['matches'][0]['line'], 2)
